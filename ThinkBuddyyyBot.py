@@ -4,7 +4,7 @@ import sqlite3
 import os
 import html
 
-TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8067866743:AAFhv-Fuso0-JD6JLLPEAnG0vKjkNWd1sPk")
+TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8067866743:AAFAIz5BAIgggcNNGanSmDDNpansAi4o554")
 bot = telebot.TeleBot(TOKEN)
 
 ADMIN_ID = 5042506907
