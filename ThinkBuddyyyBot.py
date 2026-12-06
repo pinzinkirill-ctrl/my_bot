@@ -4,20 +4,16 @@ import sqlite3
 import os
 import html
 
-# Считываем токен из переменных окружения хостинга
-TOKEN = ("8067866743:AAEwaJXCwByaaHp0RK-0XLMBsDMOz06mHoY")
+TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8067866743:AAEwaJXCwByaahpORk-0XLMBSDM0zG4iYBc")
 bot = telebot.TeleBot(TOKEN)
 
-# Твой ID в Telegram для доступа к админ-панели /stats
-ADMIN_ID = 5042506907  
+ADMIN_ID = 5042506907
 
-# Функция для нормализации текста (приравниваем Е и Ё)
 def normalize_text(text):
     if pd.isna(text):
         return ""
     return str(text).lower().strip().replace('ё', 'е')
 
-# Создаёт таблицу статистики в СУБД SQLite, если её ещё нет
 def init_stats():
     try:
         with sqlite3.connect("statistics.db") as connection:
@@ -34,7 +30,6 @@ def init_stats():
     except Exception as e:
         print(f"Ошибка базы логов: {e}")
 
-# Безопасная запись логов напрямую в файл statistics.db
 def save_stat(user_id, user_name, query):
     try:
         with sqlite3.connect("statistics.db", timeout=10) as connection:
@@ -45,14 +40,12 @@ def save_stat(user_id, user_name, query):
     except Exception as e:
         print(f"Не удалось сохранить статистику: {e}")
 
-# Главное меню бота
 def get_main_menu():
     markup = telebot.types.ReplyKeyboardMarkup(resize_keyboard=True)
     markup.add(telebot.types.KeyboardButton("🎲 Случайный термин"))
     markup.add(telebot.types.KeyboardButton("📚 Весь список слов"))
     return markup
 
-# Функция разбиения длинных сообщений (до 4096 символов - фикс Kimi)
 def send_long_message(chat_id, text, reply_markup=None):
     if len(text) <= 4096:
         bot.send_message(chat_id, text, parse_mode='HTML', reply_markup=reply_markup)
@@ -64,14 +57,13 @@ def send_long_message(chat_id, text, reply_markup=None):
 
 @bot.message_handler(commands=['start'])
 def start_command(message):
-    init_stats()  # Инициализируем БД логов при первом запуске
+    init_stats()
     bot.send_message(
         message.chat.id, 
         "Привет! Я твой бот-стратег по книгам В. Квинта. Введи термин или выбери действие ниже:", 
         reply_markup=get_main_menu()
     )
 
-# АДМИН-ПАНЕЛЬ /stats
 @bot.message_handler(commands=['stats'])
 def admin_stats(message):
     if message.from_user.id != ADMIN_ID and message.from_user.username != "kirya52142":
@@ -106,7 +98,7 @@ def admin_stats(message):
                 report += f"— {html.escape(clean_q)} ({count} раз)\n"
                 
         bot.send_message(message.chat.id, report, parse_mode='HTML')
-    except Exception as e:
+    except Exception:
         bot.send_message(message.chat.id, "Ошибка сбора статистики.", reply_markup=get_main_menu())
 
 @bot.message_handler(content_types=['text'])
@@ -118,7 +110,6 @@ def handle_messages(message):
         df = pd.read_excel('database.xlsx', sheet_name=0)
         normalized_query = normalize_text(user_query)
         
-        # 1. ФИЧА: ВЕСЬ СПИСОК СЛОВ В АЛФАВИТНОМ ПОРЯДКЕ
         if user_query == "📚 Весь список слов":
             save_stat(message.from_user.id, user_name, "Кнопка: Весь список")
             all_terms = df['Термин'].dropna().astype(str).tolist()
@@ -131,7 +122,6 @@ def handle_messages(message):
             send_long_message(message.chat.id, response_text, reply_markup=get_main_menu())
             return
 
-        # 2. ФИЧА: СЛУЧАЙНЫЙ ТЕРМИН
         elif user_query == "🎲 Случайный термин":
             save_stat(message.from_user.id, user_name, "Кнопка: Случайный термин")
             valid_df = df.dropna(subset=['Термин', 'Определение'])
@@ -142,7 +132,6 @@ def handle_messages(message):
                 bot.send_message(message.chat.id, "База данных пуста!", reply_markup=get_main_menu())
             return
         
-        # ОБЫЧНЫЙ ПОИСК ТЕРМИНА
         else:
             matched_indices = []
             for index, row in df.iterrows():
@@ -168,7 +157,7 @@ def handle_messages(message):
                     markup.add(telebot.types.InlineKeyboardButton(text=term_name, callback_data=f"row_{idx}"))
                     
                 bot.send_message(message.chat.id, f"По запросу '{message.text}' найдено несколько похожих терминов. Выбери нужный:", reply_markup=markup)
-    except Exception as e:
+    except Exception:
         bot.send_message(message.chat.id, "Произошла внутренняя ошибка базы данных.", reply_markup=get_main_menu())
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith('row_'))
@@ -194,13 +183,17 @@ def show_result(chat_id, row, df):
             has_photo = True
             
     if has_photo:
-        if len(definition) <= 1024:
-            bot.send_photo(chat_id, photo_url, caption=definition, parse_mode='HTML', reply_markup=get_main_menu())
-        else:
-            bot.send_photo(chat_id, photo_url)
-            send_long_message(chat_id, definition, reply_markup=get_main_menu())
-    else:
-        send_long_message(chat_id, definition, reply_markup=get_main_menu())
+        try:
+            if len(definition) <= 1024:
+                bot.send_photo(chat_id, photo_url, caption=definition, parse_mode='HTML', reply_markup=get_main_menu())
+            else:
+                bot.send_photo(chat_id, photo_url)
+                send_long_message(chat_id, definition, reply_markup=get_main_menu())
+            return
+        except Exception:
+            pass
+            
+    send_long_message(chat_id, definition, reply_markup=get_main_menu())
 
 if __name__ == "__main__":
     init_stats()
