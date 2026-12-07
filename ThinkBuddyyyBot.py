@@ -4,6 +4,7 @@ import sqlite3
 import os
 import html
 
+
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8067866743:AAFAIz5BAIgggcNNGanSmDDNpansAi4o554")
 bot = telebot.TeleBot(TOKEN)
 
@@ -170,29 +171,57 @@ def callback_inline(call):
         show_result(call.message.chat.id, df.iloc[idx], df)
     except Exception:
         bot.send_message(call.message.chat.id, "Не удалось загрузить выбранный термин.", reply_markup=get_main_menu())
+def make_thumb(url, width=1024):
+    """Превращает ссылку на оригинал Wikimedia в маленькое превью."""
+    if "/thumb/" in url:
+        return re.sub(r"/\d+px-", f"/{width}px-", url)
+    m = re.match(r"(https://upload\.wikimedia\.org/wikipedia/(?:commons|ru)/)(.+)$", url)
+    if m:
+        rest = m.group(2)
+        fname = rest.split("/")[-1]
+        return f"{m.group(1)}thumb/{rest}/{width}px-{fname}"
+    return url
+
+def fetch_photo(url):
+    """Скачивает картинку с правильным User-Agent. Возвращает BytesIO или None."""
+    headers = {"User-Agent": "Mozilla/5.0 (StrategyBot/1.0)"}
+    for u in (make_thumb(url), url):          # сначала превью, потом оригинал
+        try:
+            r = requests.get(u, timeout=20, headers=headers)
+            if r.status_code == 200 and r.headers.get("Content-Type", "").startswith("image"):
+                b = io.BytesIO(r.content)
+                b.name = "photo.jpg"
+                return b
+        except Exception as e:
+            print("fetch fail:", u, "->", e)
+    return None
 
 def show_result(chat_id, row, df):
     main_term = html.escape(str(row['Термин']).split(',')[0].strip())
     raw_definition = html.escape(str(row['Определение']).strip())
     definition = f"<b>{main_term}</b> — {raw_definition}"
-    
+
     has_photo = False
+    photo_url = ""
     if 'Картинка' in df.columns and not pd.isna(row['Картинка']):
         photo_url = str(row['Картинка']).strip()
         if photo_url.startswith('http'):
             has_photo = True
-            
+
     if has_photo:
-        try:
-            if len(definition) <= 1024:
-                bot.send_photo(chat_id, photo_url, caption=definition, parse_mode='HTML', reply_markup=get_main_menu())
-            else:
-                bot.send_photo(chat_id, photo_url)
-                send_long_message(chat_id, definition, reply_markup=get_main_menu())
-            return
-        except Exception:
-            pass
-            
+        photo = fetch_photo(photo_url)        # <-- скачиваем сами
+        if photo is not None:
+            try:
+                if len(definition) <= 1024:
+                    bot.send_photo(chat_id, photo, caption=definition,
+                                   parse_mode='HTML', reply_markup=get_main_menu())
+                else:
+                    bot.send_photo(chat_id, photo)
+                    send_long_message(chat_id, definition, reply_markup=get_main_menu())
+                return
+            except Exception as e:
+                print("send_photo error:", e)
+
     send_long_message(chat_id, definition, reply_markup=get_main_menu())
 
 if __name__ == "__main__":
