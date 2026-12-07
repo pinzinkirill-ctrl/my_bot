@@ -7,6 +7,7 @@ import io
 import requests
 import re
 import time
+import openpyxl
 
 # Токен берётся ТОЛЬКО из переменной окружения (PyCharm → Run → Edit Configurations → Environment variables)
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
